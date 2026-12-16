@@ -1,3 +1,6 @@
+import {impactMotion,slideBody,simulateLimbs,releaseGear} from './fall-body.js';
+import {fenceSections,drawFences,deflectFence} from './slope-safety.js';
+let safetyNets=[];
 import {qualityScale,adaptQuality} from './render-quality.js';
 import {RunGhost,ghostKey,readGhost} from './run-ghost.js';
 import {GhostSkier} from './ghost-skier.js';
@@ -422,10 +425,12 @@ function regularTrafficRoutes(){
 function resetPosition(full=false){
   if(full){
     liftJourney.cancel();terrain.setPractice([]);
-    const features=challengeMode==='freestyle'?practiceBumps(route,terrain,p=>structures?.blocked(p.x,p.z,terrain.surface(p.x,p.z))||(treePositions.nearby?.(p.x,p.z)||[]).some(t=>Math.hypot(t.x-p.x,t.z-p.z)<7)):[];
+    const features=['free','freestyle','patrol'].includes(challengeMode)?practiceBumps(route,terrain,p=>structures?.blocked(p.x,p.z,terrain.surface(p.x,p.z))||(treePositions.nearby?.(p.x,p.z)||[]).some(t=>Math.hypot(t.x-p.x,t.z-p.z)<7)):[];
     terrain.setPractice(features);powder?.setPractice(features);
     challenge=new RunChallenge(route,challengeMode);
     challengeRenderer?.configure(challenge,features);
+    safetyNets=fenceSections(route);
+    if(challengeRenderer)drawFences(challengeRenderer.group,safetyNets,terrain);
     patrol=challengeMode==='patrol'&&route.patrolOnly?new PatrolRun(route,patrolSpawnClear,patrolPathClear,riderProgress.upgrades,riderProgress.upgrades):null;
     kick.reset(riderProgress.upgrades);
     runExperience=new RunExperience();
@@ -451,7 +456,7 @@ function resetPosition(full=false){
     ghostRun=activeGhostKey?new RunGhost():null;
     ghostRun?.sample(0,skier.x,yAt(skier.x,skier.z),skier.z);
     elapsed=0;peakSpeed=0;checkpoint=spawn.segment;totalDistance=0;trailPoints=[];frameSamples=[];frameP95=0;
-    const practice=challengeMode==='freestyle';
+    const practice=terrain.getPractice().length>0;
     if(!isCrystal||practice||previousPractice){snowEffects.reset();powder.reset();}
     previousPractice=practice;
     slopeConditions=slopeTarget=undefined;slopeSampleTime=0;
@@ -552,7 +557,11 @@ function updatePhysics(dt){
   const tuck=keys.has('KeyW')||keys.has('ArrowUp')?1:0;
   const pole=keys.has('ShiftLeft')||keys.has('ShiftRight');
   patrol?.boost(skier,dt);
+  const incomingX=skier.vx,incomingZ=skier.vz;
   stepAirborne(skier,recordedInput||{steer:skier.airborne?steer:steer*(patrol?.traction??1),edge,tuck,pole,jump:keys.has('KeyJ'),spin:(keys.has('KeyE')?1:0)-(keys.has('KeyQ')?1:0),grab:keys.has('KeyF')},terrain,dt,snow);
+  if(skier.crashRemaining>1.2&&skier.bodyMotion)slideBody(skier.bodyMotion,skier,terrain,dt);
+  if(!skier.crashRemaining)skier.bodyMotion=null;
+  deflectFence(safetyNets,previousPosition,skier,terrain);
   if(pendingRecovery&&!skier.crashRemaining){
     if(ghostRun)ghostRun.valid=false;
     const score=skier.freestyleScore,distance=skier.distance,count=skier.collisionCount,p=pendingRecovery;
@@ -654,7 +663,15 @@ function updatePhysics(dt){
       const length=Math.hypot(dx,dz)||1,nx=dx/length,nz=dz/length;
       const impact=Math.max(0,-(skier.vx*nx+skier.vz*nz));
       if(impact>9){
-        resetPosition();toast('高速撞到树干，已返回检查点');
+        skier.x=previousPosition.x;skier.z=previousPosition.z;
+        skier.airborne=false;
+        skier.crashReason='tree';
+        snowEffects.snowBurst(skier.x,yAt(skier.x,skier.z),skier.z,55,.6);
+        skier.crashRemaining=skier.crashDuration=3.2;
+        skier.bodyMotion=impactMotion(skier.vx+1.35*impact*nx,skier.vz+1.35*impact*nz);
+        skier.speed=skier.vx=skier.vz=0;
+        keys.clear();snowEffects.breakTrail();powder.breakTrail();
+        toast('撞到树干 · 正在起身');
       }else{
         skier.x=previousPosition.x;skier.z=previousPosition.z;
         skier.vx=(skier.vx+impact*nx)*.72;
@@ -663,6 +680,12 @@ function updatePhysics(dt){
       }
       break;
     }
+  }
+  if(skier.crashRemaining&&!skier.bodyMotion){
+    snowEffects.snowBurst(skier.x,yAt(skier.x,skier.z),skier.z,55,.6);
+    const bounce=skier.crashReason==='structure'?-.25:1;
+    skier.bodyMotion=impactMotion(incomingX*bounce,incomingZ*bounce);
+    skier.crashSide=Math.sign(incomingX*Math.cos(skier.heading)-incomingZ*Math.sin(skier.heading))||skier.crashSide||1;
   }
 }
 
@@ -737,6 +760,8 @@ function updateAthlete(dt){
   const fall=fallAnimation(skier.crashRemaining,skier.crashDuration||1.15);skier.fallAmount=fall.amount;skier.fallBrace=fall.brace;skier.fallCrouch=fall.crouch;skier.fallImpact=fall.impact;skier.fallPhase=fall.phase;if(fall.amount)athlete.rotateZ((skier.crashSide||1)*(fall.amount*1.35+fall.impact*.06));
   skier.kickPose=skier.airborne||skier.crashRemaining?null:kick.pose;
   updateAthletePose(athlete,skier,mode==='running'?dt:0,yAt);
+  simulateLimbs(athlete,skier.bodyMotion,yAt,dt,fall.amount*(1-fall.brace*.75));
+  releaseGear(athlete,skier.bodyMotion,yAt,dt,skier.crashRemaining);
 }
 
 function updateCamera(dt,snap=false){
@@ -1005,7 +1030,7 @@ function updateUI(){
     $('altitude').textContent=Math.round(skier.airborne?skier.airY:terrain.sample(skier.x,skier.z));
     const g=terrain.gradient(skier.x,skier.z);$('slope').textContent=Math.round(Math.atan(Math.hypot(g.x,g.z))*180/Math.PI);
     $('timer').textContent=clockFormat(elapsed);$('distance').textContent=`${Math.round(totalDistance)} m`;
-    $('stance').textContent=skier.crashRemaining>0?(skier.crashReason==='traffic'?'碰撞倒地':skier.crashReason==='structure'?'撞到设施':skier.landingFailure?.reason==='impact'?'落地冲击过大':'落地失衡'):skier.airborne?`腾空${skier.grab>.3?' · 抓板':''}`:skier.poling>.2?'双杖蹬撑':skier.edge>.5&&skier.speed<.35?'立刃停稳':skier.edge>.5?`${skier.slip>.5||skier.edgeBrake?'横板搓雪':'加强立刃'} · ${Math.round(skier.edgeAngle*180/Math.PI)}°`:skier.tuck>.5?'收身 · 低风阻':skier.slip>1.5?'侧滑控速':Math.abs(skier.turn)>.15?'沿弧转弯':'直滑';
+    $('stance').textContent=skier.crashRemaining>0?(skier.crashReason==='traffic'?'碰撞倒地':skier.crashReason==='tree'?'撞到树干':skier.crashReason==='structure'?'撞到设施':skier.landingFailure?.reason==='impact'?'落地冲击过大':'落地失衡'):skier.airborne?`腾空${skier.grab>.3?' · 抓板':''}`:skier.poling>.2?'双杖蹬撑':skier.edge>.5&&skier.speed<.35?'立刃停稳':skier.edge>.5?`${skier.slip>.5||skier.edgeBrake?'横板搓雪':'加强立刃'} · ${Math.round(skier.edgeAngle*180/Math.PI)}°`:skier.tuck>.5?'收身 · 低风阻':skier.slip>1.5?'侧滑控速':Math.abs(skier.turn)>.15?'沿弧转弯':'直滑';
     $('freestyle').textContent=`特技 ${skier.freestyleScore||0} 分${skier.airborne?' · '+Math.max(0,skier.airY-terrain.surface(skier.x,skier.z)).toFixed(1)+' m 腾空':''}${skier.switchStance?' · Switch':''}${skier.collisionCount?' · 碰撞 '+skier.collisionCount+' 次':''}`;
     $('performance').textContent=`${Math.round(1/frameTime)} FPS`;$('performance').title=`近180帧：P95 ${frameP95.toFixed(1)} ms · 最大 ${frameMax.toFixed(1)} ms · 超25ms ${slowFrames}帧 · CPU雪友 ${(traffic?.lastPoseMs||0).toFixed(2)} ms · CPU粉雪 ${powderMs.toFixed(2)} ms · 物理 ${physicsMs.toFixed(2)} ms · 渲染 ${renderScale.toFixed(2)}×`;
   }

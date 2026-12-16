@@ -1,3 +1,4 @@
+import {impactMotion,simulateLimbs} from './fall-body.js';
 import * as THREE from 'three';
 import {createAthleteRig,updateAthletePose} from './athlete.js';
 import {loadHumanoid} from './humanoid.js';
@@ -414,6 +415,10 @@ export class PatrolScene {
           speed:14,heading:launch.heading,airborne:t<1,flightTime:this.run.time-launch.at,
           fallAmount:.78,fallBrace:.55,fallPhase:t<1?'impact':'settle',
         },.05);
+        if(pose||appeared||t===0){
+          launch.bodyMotion??=impactMotion(Math.sin(launch.heading)*14,Math.cos(launch.heading)*14);
+          simulateLimbs(actor,launch.bodyMotion,this.surface,.05,.85);
+        }
         continue;
       }
       const g=this.gradient(x,z),fx=Math.sin(heading),fz=Math.cos(heading);

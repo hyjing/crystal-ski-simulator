@@ -1,3 +1,4 @@
+import {impactMotion,simulateLimbs,slideBody} from './fall-body.js';
 import * as THREE from 'three';
 import {createAthleteRig,updateAthletePose} from './athlete.js';
 import {loadHumanoid} from './humanoid.js';
@@ -33,8 +34,8 @@ export class SkiTraffic{
     return site;
   });this.restAreas=this.sites.map(site=>createRestArea(this.scene,this.terrain,site));this.onStructuresChanged?.();
   const staged=[];
-  this.states.forEach((s,i)=>{const actor=this.actors[i];actor.userData.plant={};actor.userData.lean=0;actor.userData.counterYaw=undefined;for(const arm of actor.userData.arms||[])arm.npcHand=null;s.speed=0;s.time=i*1.7;s.poseAge=1;s.avoid=0;s.avoidSide=0;s.avoidClear=0;s.fall=0;s.cooldown=0;s.decisionAge=1;s.roll=0;s.tuck=0;s.walkPhase=0;s.phase=0;s.poling=0;s.poleActive=false;s.poleLaunch=0;s.walkAmount=0;s.activity='ski';s.routineClock=i<6?0:(i*3)%40;s.nextPause=undefined;s.nextFall=undefined;s.yielding=false;s.yieldClear=0;s.yieldAge=0;s.yieldCooldown=0;s.indoor=false;s.exit=null;s.startWait=0;s.gesture='';
-   if(s.kind==='ski'){s.route=plans[i];const start=nearestOnRoute(player,s.route.points).progress;s.progress=i<6?Math.min(s.route.length-25,start+25+i*32):s.route.length*(.15+.70*((i*.381966)%1));s.point=trafficPoint(s.route,s.progress,s.time,i);}
+  this.states.forEach((s,i)=>{const actor=this.actors[i];actor.userData.plant={};actor.userData.lean=0;actor.userData.counterYaw=undefined;for(const arm of actor.userData.arms||[])arm.npcHand=null;s.bodyMotion=null;s.speed=0;s.time=i*1.7;s.poseAge=1;s.avoid=0;s.avoidSide=0;s.avoidClear=0;s.fall=0;s.cooldown=0;s.decisionAge=1;s.roll=0;s.tuck=0;s.walkPhase=0;s.phase=0;s.poling=0;s.poleActive=false;s.poleLaunch=0;s.walkAmount=0;s.activity='ski';s.routineClock=i<6?0:(i*3)%40;s.nextPause=undefined;s.nextFall=undefined;s.yielding=false;s.yieldClear=0;s.yieldAge=0;s.yieldCooldown=0;s.indoor=false;s.exit=null;s.startWait=0;s.gesture='';
+   if(s.kind==='ski'){s.route=plans[i];const start=nearestOnRoute(player,s.route.points).progress;s.progress=i<12?Math.min(s.route.length-25,start+25+i*21):s.route.length*(.15+.70*((i*.381966)%1));s.point=trafficPoint(s.route,s.progress,s.time,i);}
    else{const j=i-SKIER_COUNT;const site=this.sites[Math.floor(j/2)];beginVisitor(s,site,j,site.coffee&&j===2);const seat=sitePoint(site,-3.5-(j%2)*1.3,-.4);s.seatGround=this.terrain.surface(seat.x,seat.z);setVisitorProp(actor,s.prop);}
    if(this.crystal&&route.id==='green-valley'&&i<2&&s.kind==='ski'){
     const point=stageSkier(s,route,i,this.clearSite||(()=>true),staged);
@@ -60,7 +61,10 @@ export class SkiTraffic{
   for(let i=0;i<this.states.length;i++){
    const s=this.states[i];
    if(s.launch){if(s.launch.finished)this.recoverKickedSkier(s,player);continue;}
-   s.poseAge+=dt;s.time+=dt;s.cooldown=Math.max(0,s.cooldown-dt);if(s.fall>0){s.fall=Math.max(0,s.fall-dt);advanceNpcPoling(s,false,dt);continue;}
+   s.poseAge+=dt;s.time+=dt;s.cooldown=Math.max(0,s.cooldown-dt);if(s.fall>0){
+    if(s.bodyMotion&&s.fall>1.2&&s.kind==='ski')slideBody(s.bodyMotion,s.point,this.terrain,dt);
+    s.fall=Math.max(0,s.fall-dt);
+    if(!s.fall)s.bodyMotion=null;advanceNpcPoling(s,false,dt);continue;}
    if(s.kind==='lodge'){this.stepVisitor(s,i,dt,player,obstacles);continue;}
    if(s.startWait>0){
     s.startWait-=dt;s.gesture=s.startWait>2.5?'chat':'goggles';
@@ -100,7 +104,9 @@ export class SkiTraffic{
    const dx=s.point.x-old.x,dz=s.point.z-old.z;if(Math.hypot(dx,dz)>.00001)s.point.heading=Math.atan2(dx,dz);
    if((s.activity==='pause'||yielding)&&s.speed<.15){s.point={...old};}else if(Math.hypot(dx,dz)<.001)s.point.heading=s.heading;
    const yaw=Math.atan2(Math.sin(s.point.heading-s.heading),Math.cos(s.point.heading-s.heading));s.heading+=clamp(yaw*(1-Math.exp(-dt*6)),-dt*1.8,dt*1.8);const rate=Math.atan2(Math.sin(s.heading-s.previousHeading),Math.cos(s.heading-s.previousHeading))/Math.max(dt,.001);s.previousHeading=s.heading;
-   s.roll+=(clamp(-Math.atan(rate*s.speed/9.81),-.55,.55)-s.roll)*(1-Math.exp(-dt*6));s.tuck+=((s.speed>8.5&&Math.abs(s.roll)<.12?.5:.08)-s.tuck)*(1-Math.exp(-dt*2));
+   s.roll+=(clamp(-Math.atan(rate*s.speed/9.81),-.55,.55)-s.roll)*(1-Math.exp(-dt*6));const style=i%4;
+   const tuckTarget=s.speed>6?[.82,.18,.42,.1][style]*(1-Math.abs(s.roll)):.06;
+   s.tuck+=(tuckTarget-s.tuck)*(1-Math.exp(-dt*2));
   }
   for(let i=0;i<this.sites.length;i++){const site=this.sites[i],open=this.states.some(s=>s.kind==='lodge'&&s.site===site&&(s.wantDoor||(!s.indoor&&Math.hypot(s.point.x-sitePoint(site,0,-2.5).x,s.point.z-sitePoint(site,0,-2.5).z)<1.5)));site.doorOpen+=((open?1:0)-site.doorOpen)*(1-Math.exp(-dt*6));this.restAreas[i]?.update();}
  }
@@ -121,7 +127,7 @@ export class SkiTraffic{
     const impact=Math.hypot(player.vx-Math.sin(s.heading)*s.speed,player.vz-Math.cos(s.heading)*s.speed);
     this.contactImpact=Number.isFinite(impact)?impact:Infinity;
     s.cooldown=this.contactImpact>=9?4:1.2;
-    if(this.contactImpact>=9){s.fall=s.fallDuration=3.2;s.speed=0;}
+    if(this.contactImpact>=9){s.bodyMotion=impactMotion(player.vx*.7,player.vz*.7);s.fall=s.fallDuration=3.2;s.speed=0;}
     return i;
    }
   }return null;
@@ -139,13 +145,19 @@ export class SkiTraffic{
     updateAthletePose(actor,{speed:14,heading:launched.heading,airborne:launched.progress<1,
       fallAmount:.78,fallBrace:.55,fallPhase:launched.progress<1?'impact':'settle',
       pedestrian:this.states[i].kind==='lodge'},frameDt);
+    launched.bodyMotion??=impactMotion(Math.sin(launched.heading)*14,Math.cos(launched.heading)*14);
+    simulateLimbs(actor,launched.bodyMotion,(x,z)=>this.terrain.surface(x,z)-1200,frameDt,.85);
     continue;
    }
    const actor=this.actors[i],s=this.states[i],p=s.point,walking=s.kind==='lodge',waiting=s.activity==='waiting'||s.activity==='lift-line';actor.visible=true;const snow=(x,z)=>walking?visitorSurface(s.site,x,z,(u,v)=>this.terrain.surface(u,v)):this.terrain.surface(x,z),base=snow(p.x,p.z),ground=walking?base+((s.seatGround??base)-base)*(s.sit||0):base;actor.position.set(p.x,ground-1200-.07,p.z);
    const gradient=walking?{x:0,z:0}:this.terrain.gradient(p.x,p.z),heading=s.heading;
    up.set(-gradient.x,1,-gradient.z).normalize();forward.set(Math.sin(heading),gradient.x*Math.sin(heading)+gradient.z*Math.cos(heading),Math.cos(heading)).normalize();right.crossVectors(up,forward).normalize();basis.makeBasis(right,up,forward);const rootTarget=new THREE.Quaternion().setFromRotationMatrix(basis);const fall=fallAnimation(s.fall,s.fallDuration||1.5);if(s.fall>0)rootTarget.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),fall.amount*1.25));if(!wasVisible||!frameDt)actor.quaternion.copy(rootTarget);else actor.quaternion.slerp(rootTarget,1-Math.exp(-frameDt*10));
-   const interval=poseInterval(distance),tick=Math.floor((this.elapsed+i*.013)/interval);if(!wasVisible||s.poseAge>=interval||tick!==s.poseTick){s.poseTick=tick;if(s.poseAge>.5)actor.userData.plant={};targetNpcPose(actor,()=>updateAthletePose(actor,{speed:s.speed,heading,downhillHeading:Math.atan2(-gradient.x,-gradient.z),vx:Math.sin(heading)*s.speed,vz:Math.cos(heading)*s.speed,turn:s.roll,steerInput:clamp(s.roll*3,-1,1),edgeRoll:s.roll,edgeAngle:Math.abs(s.roll),tuck:s.tuck,poling:s.poling||0,polePhase:s.phase,walkAmount:s.walkAmount,walkPhase:s.walkPhase,idleShift:walking?Math.sin(s.time*.5+i)*.35:0,headLook:walking?Math.sin(s.time*.32+i)*.3:0,idleGesture:'',pedestrian:walking,sitAmount:walking?s.sit:0,riseLean:s.riseLean||0,holding:walking?s.prop:null,consumeAmount:s.consume||0,fallAmount:fall.amount,fallBrace:fall.brace,fallCrouch:fall.crouch,fallImpact:fall.impact,fallPhase:fall.phase,activityTime:s.time,softHands:true,crashRemaining:s.fall},Math.min(s.poseAge,.2),(x,z)=>snow(x,z)-1200));s.poseAge=0;}blendNpcPose(actor,frameDt,!wasVisible);
-   if(actor.userData.skiRig){actor.userData.skiRig.visible=!walking;for(const arm of actor.userData.arms){arm.pole.visible=!walking&&!waiting;arm.basket.visible=false;}}if(!walking||s.sit<.95)fitSnowContact(actor,snow,walking);if(walking)updateVisitorProp(actor,s.fall<=0,s.consume||0);
+   const interval=poseInterval(distance),tick=Math.floor((this.elapsed+i*.013)/interval);if(!wasVisible||s.poseAge>=interval||tick!==s.poseTick){s.poseTick=tick;if(s.poseAge>.5)actor.userData.plant={};targetNpcPose(actor,()=>updateAthletePose(actor,{speed:s.speed,heading,downhillHeading:Math.atan2(-gradient.x,-gradient.z),vx:Math.sin(heading)*s.speed,vz:Math.cos(heading)*s.speed,turn:s.roll,steerInput:clamp(s.roll*3,-1,1),edgeRoll:s.roll*[.85,1.38,1.12,.72][i%4],edgeAngle:Math.abs(s.roll),tuck:s.tuck,poling:s.poling||0,polePhase:s.phase,walkAmount:s.walkAmount,walkPhase:s.walkPhase,idleShift:walking?Math.sin(s.time*.5+i)*.35:0,headLook:walking?Math.sin(s.time*.32+i)*.3:Math.sin(s.time*.9+i)*(i%4===3?.32:.06),idleGesture:'',pedestrian:walking,sitAmount:walking?s.sit:0,riseLean:s.riseLean||0,holding:walking?s.prop:null,consumeAmount:s.consume||0,fallAmount:fall.amount,fallBrace:fall.brace,fallCrouch:fall.crouch,fallImpact:fall.impact,fallPhase:fall.phase,activityTime:s.time,softHands:true,crashRemaining:s.fall},Math.min(s.poseAge,.2),(x,z)=>snow(x,z)-1200));s.poseAge=0;}blendNpcPose(actor,frameDt,!wasVisible);
+   if(actor.userData.skiRig){actor.userData.skiRig.visible=!walking;for(const arm of actor.userData.arms){arm.pole.visible=!walking&&!waiting;arm.basket.visible=false;}}if(!walking||s.sit<.95)fitSnowContact(actor,snow,walking);if(s.fall>0){
+     s.bodyMotion??=impactMotion(Math.sin(heading)*s.speed,Math.cos(heading)*s.speed);
+     simulateLimbs(actor,s.bodyMotion,(x,z)=>snow(x,z)-1200,frameDt,fall.amount*(1-fall.brace*.75));
+   }
+   if(walking)updateVisitorProp(actor,s.fall<=0,s.consume||0);
   }
   this.lastPoseMs=performance.now()-start;
  }

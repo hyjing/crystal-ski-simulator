@@ -36,12 +36,12 @@ test('Green Valley transitions from exposed ridge to sheltered basin using the a
 });
 
 test('the waiting pair ski the same trail and a lower-station visitor leaves the cabin with a drink', () => {
-  const traffic = new SkiTraffic(new Scene(), terrain, Array.from({length: 24}, () => new Group()),
+  const traffic = new SkiTraffic(new Scene(), terrain, Array.from({length: 30}, () => new Group()),
     {crystal: true, stationAreas: areas, infrastructure});
   traffic.reset(valley, valley.spawn, routes);
   const pair = traffic.states.slice(0, 2);
   const start = pair.map(state => state.progress);
-  const visitor = traffic.states[20];
+  const visitor = traffic.states.filter(state=>state.kind==='lodge')[2];
   assert.ok(pair.every(state => state.activity === 'waiting' && state.route === valley));
   assert.equal(visitor.prop, 'cup');
   assert.equal(visitor.indoor, true);

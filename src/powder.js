@@ -116,6 +116,15 @@ export class PowderSurface {
       this.uniforms.powderCenter.value.set(center.x,center.z);this.uniforms.powderOrigin.value.set(center.x-32-CELL/2,center.z-32-CELL/2);
     }
     let stamped=false;
+    const body=skier.bodyMotion;
+    if(body&&skier.crashRemaining>1.2){
+      const last=body.lastStamp;
+      if(!last||Math.hypot(last.x-skier.x,last.z-skier.z)>.13){
+        this.field.stamp(skier.x,skier.z,.57,.16);
+        body.lastStamp={x:skier.x,z:skier.z};
+        stamped=true;
+      }
+    }
     let minX=skier.x-7,maxX=skier.x+7,minZ=skier.z-7,maxZ=skier.z+7;
     for(const [a,b] of crowdSegments){
       if(Math.abs(b.x-center.x)>25||Math.abs(b.z-center.z)>25)continue;

@@ -1,9 +1,9 @@
 import {lonLatToUTM} from './terrain.js';
 import {nearestOnRoute,clamp} from './physics.js';
-export const SKIER_COUNT=18,LODGE_COUNT=6,CROWD_LIMIT=24,VISIBLE_CROWD_LIMIT=12;
+export const SKIER_COUNT=24,LODGE_COUNT=6,CROWD_LIMIT=30,VISIBLE_CROWD_LIMIT=16;
 export function crowdRoutes(route,player,routes,count=SKIER_COUNT){
  const other=routes.filter(r=>r.id!==route.id),near=other.filter(r=>r.liftId===route.liftId&&nearestOnRoute(player,r.points).distance<180),plans=[];
- for(let i=0;i<count;i++)plans.push(i<6?(i%3===1&&near.length?near[Math.floor(i/3)%near.length]:route):(other[(i-6)%Math.max(1,other.length)]||route));return plans;
+ for(let i=0;i<count;i++)plans.push(i<12?(i%3===1&&near.length?near[Math.floor(i/3)%near.length]:route):(other[(i-12)%Math.max(1,other.length)]||route));return plans;
 }
 export function insideFootprint(p,polygon){let inside=false;for(let i=0,j=polygon.length-1;i<polygon.length;j=i++){const a=polygon[i],b=polygon[j];if((a.z>p.z)!==(b.z>p.z)&&p.x<(b.x-a.x)*(p.z-a.z)/(b.z-a.z)+a.x)inside=!inside;}return inside;}
 export function lodgeAnchors(terrain,areas=[],infrastructure={features:[]}){

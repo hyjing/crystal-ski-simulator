@@ -12,7 +12,7 @@ test('skier profiles produce fast/slow traffic plus roadside pauses and occasion
 test('player and NPC fall envelope eases into a side fall and back to upright',()=>{for(const duration of [1.15,1.25,1.5,3.8]){assert.equal(fallAnimation(duration,duration).amount,0);assert.ok(fallAnimation(duration*.65,duration).amount>.8);assert.ok(fallAnimation(.05,duration).amount<.05);assert.deepEqual(fallAnimation(0,duration),{amount:0,brace:0,phase:'upright',crouch:0,impact:0});}});
 
 test('shared cabin visitors complete their routines without blocking one another at the seats',()=>{
- const route={id:'r',name:'R',liftId:'L',points:[{x:0,z:0},{x:0,z:1500}],length:1500},traffic=new SkiTraffic(new THREE.Scene(),terrain,Array.from({length:24},()=>new THREE.Group()));traffic.reset(route,{x:-500,z:0});let inside=false,outAgain=false,reseated=false;
- for(let i=0;i<6000;i++){traffic.step(1/30,{x:-500,z:0});const s=traffic.states[19];if(s.indoor)inside=true;if(inside&&!s.indoor&&siteLocal(s.site,s.point).z>0)outAgain=true;if(outAgain&&s.sit>.99&&s.action==='rest')reseated=true;}
+ const route={id:'r',name:'R',liftId:'L',points:[{x:0,z:0},{x:0,z:1500}],length:1500},traffic=new SkiTraffic(new THREE.Scene(),terrain,Array.from({length:30},()=>new THREE.Group()));traffic.reset(route,{x:-500,z:0});let inside=false,outAgain=false,reseated=false;
+ for(let i=0;i<6000;i++){traffic.step(1/30,{x:-500,z:0});const s=traffic.states.filter(state=>state.kind==='lodge')[1];if(s.indoor)inside=true;if(inside&&!s.indoor&&siteLocal(s.site,s.point).z>0)outAgain=true;if(outAgain&&s.sit>.99&&s.action==='rest')reseated=true;}
  assert.ok(inside&&outAgain&&reseated);
 });
