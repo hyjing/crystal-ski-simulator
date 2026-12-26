@@ -24,6 +24,21 @@ jobs:
       - run: npm run build
         env:
           CRYSTAL_BASE_PATH: /crystal-ski-simulator/
+      - name: Check out the reviewed Crystal preview
+        uses: actions/checkout@v4
+        with:
+          ref: efac01086dda5553ca1be1971458b8ae55fd31d3
+          path: crystal-preview
+          persist-credentials: false
+      - name: Build isolated Crystal preview
+        working-directory: crystal-preview
+        env:
+          CRYSTAL_BASE_PATH: /crystal-ski-simulator/crystal/
+        run: |
+          npm ci
+          npm test
+          npm run build
+          mv dist ../dist/crystal
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
