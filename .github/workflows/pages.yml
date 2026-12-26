@@ -27,7 +27,7 @@ jobs:
       - name: Check out the reviewed Crystal preview
         uses: actions/checkout@v4
         with:
-          ref: efac01086dda5553ca1be1971458b8ae55fd31d3
+          ref: c58f8e1850b33d8ee4a3cd3de8b4c55c269bd5cf
           path: crystal-preview
           persist-credentials: false
       - name: Build isolated Crystal preview
