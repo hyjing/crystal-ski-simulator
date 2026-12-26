@@ -19,13 +19,13 @@ function profile(y,sections){
  let i=0;while(i<sections.length-2&&y>sections[i+1][0])i++;
  const a=sections[i],b=sections[i+1],t=THREE.MathUtils.smoothstep(y,a[0],b[0]);return a.slice(1).map((v,j)=>THREE.MathUtils.lerp(v,b[j+1],t));
 }
-const jacketSections=[[.87,.286,.155],[.96,.301,.169],[1.08,.254,.153],[1.19,.251,.154],[1.32,.286,.163],[1.41,.275,.151],[1.50,.190,.110]];
+const jacketSections=[[.87,.286,.155],[.96,.294,.169],[1.08,.249,.154],[1.19,.25,.154],[1.32,.29,.157],[1.41,.292,.151],[1.50,.190,.110]];
 const legSections=[[.19,.108,.098],[.29,.118,.112],[.37,.116,.110],[.49,.119,.121],[.60,.122,.125],[.74,.126,.131],[.87,.128,.133]];
 const band=(value,width)=>Math.exp(-((value/width)**2));
 function field(x,y,z){
  const ax=Math.abs(x),[rx,rz]=profile(y,jacketSections),centerZ=-.025+.009*band(y-1.32,.15);
  // Slightly flattened front/back panels read as draped clothing rather than a round tube.
- const n=2.65,side=(Math.pow(Math.pow(ax/rx,n)+Math.pow(Math.abs(z-centerZ)/rz,n),1/n)-1)*Math.min(rx,rz);
+ const n=2.24,side=(Math.pow(Math.pow(ax/rx,n)+Math.pow(Math.abs(z-centerZ)/rz,n),1/n)-1)*Math.min(rx,rz);
  const hem=.889+.010*Math.sin(x*13+z*9)+.005*Math.sin(x*29-z*17),shoulderTop=1.515-.095*Math.pow(Math.min(ax/.275,1.3),1.65);
  let jacket=smoothMax(side,smoothMax(hem-y,y-shoulderTop,.020),.018);
  const front=THREE.MathUtils.smoothstep(z,.03,.13),back=THREE.MathUtils.smoothstep(-z,.06,.16);
@@ -34,13 +34,13 @@ function field(x,y,z){
  jacket-=front*.4*(crease(1.01+.22*ax+.014*Math.sin(x*19),.018,.009)+crease(1.235-.30*ax+.014*Math.sin(x*15),.015,.006)+crease(1.355-.42*ax,.018,.007));
  jacket-=back*.45*(crease(1.055+.13*x+.010*Math.sin(x*23),.022,.007)+crease(1.32-.07*Math.cos(x*10),.018,.005));
  // Sleeves have a full upper arm, elbow ease and gathered cuffs, instead of a linear tapered capsule.
- const [r]=profile(ax,[[.205,.112],[.30,.111],[.41,.107],[.47,.110],[.54,.102],[.61,.090],[.67,.082]]);
+ const [r]=profile(ax,[[.205,.112],[.30,.121],[.41,.116],[.47,.119],[.54,.109],[.61,.095],[.67,.082]]);
  const armY=1.455-.010*Math.sin((ax-.205)*8),armZ=-.065-.007*Math.sin(ax*9),armAngle=Math.atan2(z-armZ,y-armY);
  let sleeve=Math.hypot(ax-THREE.MathUtils.clamp(ax,.205,.665),y-armY,(z-armZ)*1.08)-r;
  sleeve-=.0016*band(ax-.465,.09)*Math.sin(ax*85+armAngle*2.2)+.0012*band(ax-.615,.045)*Math.sin(ax*116-armAngle*2.8);
  jacket=smoothMin(jacket,sleeve,.032);
  // Folded-down hood: low at the neck, draped over the upper back with an indented opening.
- const hoodOuter=ellipsoid(x,y-1.466,z+.135,.153,.085,.125),hoodInner=ellipsoid(x,y-1.523,z+.132,.108,.072,.091);
+ const hoodOuter=ellipsoid(x,y-1.466,z+.135,.17,.09,.132),hoodInner=ellipsoid(x,y-1.523,z+.132,.108,.072,.091);
  jacket=smoothMin(jacket,Math.max(hoodOuter,-hoodInner),.025);
  const collar=Math.max((Math.hypot(x/.108,(z+.025)/.110)-1)*.108,1.46-y,y-1.565),collarHole=.078-Math.hypot(x,(z+.025)*.98);
  jacket=smoothMin(jacket,Math.max(collar,collarHole),.022);

@@ -1,6 +1,7 @@
+import {guideSkier} from './scenic-run.js';
 import {mountainLightMap} from './crystal-light.js';
 import {nearFirs} from './crystal-firs.js';
-import {impactMotion,slideBody,simulateLimbs,releaseGear} from './fall-body.js';
+import {impactMotion,slideBody,simulateLimbs,releaseGear,rotateTrunk} from './fall-body.js';
 import {fenceSections,drawFences,deflectFence} from './slope-safety.js';
 let safetyNets=[];
 import {qualityScale,adaptQuality} from './render-quality.js';
@@ -319,6 +320,9 @@ async function init(){
     onStructuresChanged:()=>structures.rebuild()}).then(t=>{traffic=t;traffic.reset(route,skier,regularTrafficRoutes());weather.prepareMaterials();}).catch(error=>console.warn('Other skiers unavailable',error));
   if(!generated)createStationLife(scene,scene.userData.liftTerminals||[],(x,z)=>terrain.surface(x,z),isCrystal).then(s=>{stationLife=s;weather.prepareMaterials();}).catch(error=>console.warn('Station staff unavailable',error));
   if(!generated)createLiftPassengers(scene,resortUpdate).then(p=>{liftPassengers=p;p.select(route.liftId);weather.prepareMaterials();}).catch(error=>console.warn('Lift riders unavailable',error));
+  if(!isVirtual&&new URLSearchParams(location.search).get('mode')==='baby'){
+    challengeMode=$('challenge').value='baby';
+  }
   const requestedRoute=routes.find(r=>r.id===resolveChaseRoute(new URLSearchParams(location.search).get('route')));
   selectRoute(requestedRoute?.id||(crystalPreview?'lucky-shot':route.id));weather.update(0,camera,athlete.position);weather.snowfall.mesh.visible=true;speedRenderer.prepare();weather.snowfall.mesh.visible=false;$('loading').classList.add('hidden'); $('start').disabled=false;$('challenge').disabled=isVirtual;
   if(import.meta.env.DEV&&new URLSearchParams(location.search).has('visual-qa')){
@@ -449,7 +453,13 @@ function resetPosition(full=false){
     terrain.setPractice(features);powder?.setPractice(features);
     challenge=new RunChallenge(route,challengeMode);
     challengeRenderer?.configure(challenge,features);
-    safetyNets=fenceSections(route);
+    const touring=challengeMode==='baby';
+    for(const button of document.querySelectorAll('.touch-grid [data-key]')){
+      const key=button.dataset.key;
+      if(key==='Space')button.textContent=touring?'停下':'搓雪';
+      if(key==='KeyJ'||key==='ShiftLeft')button.hidden=touring;
+    }
+    safetyNets=challengeMode==='baby'?[]:fenceSections(route);
     if(challengeRenderer)drawFences(challengeRenderer.group,safetyNets,terrain);
     patrol=challengeMode==='patrol'&&route.patrolOnly?new PatrolRun(route,patrolSpawnClear,patrolPathClear,riderProgress.upgrades,riderProgress.upgrades):null;
     kick.reset(riderProgress.upgrades);
@@ -466,6 +476,11 @@ function resetPosition(full=false){
   pendingRecovery=null;const retainedScore=skier?.freestyleScore||0,collisionCount=skier?.collisionCount||0;
   skier=createSkier(spawn,ahead);skier.freestyleScore=full?0:retainedScore;skier.collisionCount=full?0:collisionCount;skier.trafficGrace=3;skier.skiSidecut=SKI_PROFILES[gear.board].sidecut;if(full&&(!isCrystal||traffic?.route!==route))traffic?.reset(route,skier,regularTrafficRoutes());
   skier.distance=full?0:totalDistance;
+  if(challengeMode==='baby'){
+    const distance=full?spawn.distance:route.points.slice(1,i+1).reduce((sum,p,j)=>
+      sum+Math.hypot(p.x-route.points[j].x,p.z-route.points[j].z),0);
+    skier.guide={distance,offset:0,speed:0};
+  }
   snowEffects.breakTrail();powder.breakTrail();
   if(full){
     nextLandmark=0;
@@ -501,6 +516,7 @@ function startRun(reset=true){
     }
     toast(count?`已带入 ${count} 件商店道具 · L 使用`:'愤怒的雪友 · 沿标记滑到终点 · K 踢开 · L 使用道具');
   }
+  else if(challengeMode==='baby')toast('自动滑行 · 拖动环视 · 左右微调 · 按住刹车停下赏景');
   else toast(touchDevice?'长按左侧转弯 · 右侧撑杖起步 · 拖动场景环视':'上站缓坡出发 · 按住 Shift 撑杖 · 沿雪道滑到下站光圈');
   if(soundOn) enableAudio();
   soundtrack.next();
@@ -550,7 +566,7 @@ function finishRun(caught=false){
     const goal=patrol.goal?.config;
     $('challenge-result').textContent=`最高追逐热度 ${patrol.peakStars} 星 · 剩余生命 ${Math.ceil(patrol.health)}/${MAX_HEALTH}`+
       (goal?` · ${goal.label} ${objectiveBonus?'已完成':'未完成'}`:'');
-  }else if(challenge&&challenge.mode!=='free'){
+  }else if(challenge&&!['free','baby'].includes(challenge.mode)){
     const r=challenge.result(),best=r.complete&&['time','turns'].includes(challenge.mode)?recordRun(localStorage,`ski-best:${mountainId}:${route.id}:${challenge.mode}`,r.time):null;
     $('challenge-result').textContent=challenge.mode==='freestyle'?`花式练习 · ${skier.freestyleScore||0} 分`:`${r.complete?'全部门点完成':'漏门 '+r.missed+' 个'} · ${r.time.toFixed(1)} 秒（罚时 ${r.penalty} 秒）${best?' · 本机最佳 '+best.toFixed(1)+' 秒':''}`;
   }else $('challenge-result').textContent='';
@@ -576,6 +592,15 @@ function updatePhysics(dt){
   const edge=keys.has('Space')||keys.has('ArrowDown')?1:0;
   const tuck=keys.has('KeyW')||keys.has('ArrowUp')?1:0;
   const pole=keys.has('ShiftLeft')||keys.has('ShiftRight');
+  if(challengeMode==='baby'){
+    const point=guideSkier(skier,route,{steer,edge,tuck},dt);
+    checkpoint=point.segment;
+    elapsed+=dt;
+    peakSpeed=Math.max(peakSpeed,skier.speed);
+    totalDistance=skier.distance;
+    if(skier.guide.distance>=route.length-2)finishRun();
+    return;
+  }
   patrol?.boost(skier,dt);
   const incomingX=skier.vx,incomingZ=skier.vz;
   stepAirborne(skier,recordedInput||{steer:skier.airborne?steer:steer*(patrol?.traction??1),edge,tuck,pole,jump:keys.has('KeyJ'),spin:(keys.has('KeyE')?1:0)-(keys.has('KeyQ')?1:0),grab:keys.has('KeyF')},terrain,dt,snow);
@@ -777,7 +802,12 @@ function updateAthlete(dt){
   athlete.position.set(skier.x,skier.airborne?skier.airY-1200-.07:yAt(skier.x,skier.z)-.07,skier.z);
   groundNormal.set(skier.airborne?0:-g.x,1,skier.airborne?0:-g.z).normalize();skiForward.set(fx,skier.airborne?0:g.x*fx+g.z*fz,fz).normalize();skiRight.crossVectors(groundNormal,skiForward).normalize();
   skiBasis.makeBasis(skiRight,groundNormal,skiForward);athlete.quaternion.setFromRotationMatrix(skiBasis);
-  const fall=fallAnimation(skier.crashRemaining,skier.crashDuration||1.15);skier.fallAmount=fall.amount;skier.fallBrace=fall.brace;skier.fallCrouch=fall.crouch;skier.fallImpact=fall.impact;skier.fallPhase=fall.phase;if(fall.amount)athlete.rotateZ((skier.crashSide||1)*(fall.amount*1.35+fall.impact*.06));
+  const fall=fallAnimation(skier.crashRemaining,skier.crashDuration||1.15);skier.fallAmount=fall.amount;skier.fallBrace=fall.brace;skier.fallCrouch=fall.crouch;skier.fallImpact=fall.impact;skier.fallPhase=fall.phase;
+  if(skier.bodyMotion){
+    rotateTrunk(skier.bodyMotion,heading,skier.crashSide||1,fall.amount,Math.min(dt,.08));
+    athlete.rotateZ(skier.bodyMotion.roll);
+    athlete.rotateX(skier.bodyMotion.pitch);
+  }
   skier.kickPose=skier.airborne||skier.crashRemaining?null:kick.pose;
   updateAthletePose(athlete,skier,mode==='running'?dt:0,yAt);
   simulateLimbs(athlete,skier.bodyMotion,yAt,dt,fall.amount*(1-fall.brace*.75));
@@ -786,7 +816,7 @@ function updateAthlete(dt){
 
 function updateCamera(dt,snap=false){
   const p=athlete.position;
-  if(!lookDrag&&mode==='running'){lookIdle+=dt;const recovered=recoverLook(lookYaw,lookPitch,lookIdle,dt,true);lookYaw=recovered.yaw;lookPitch=recovered.pitch;}
+  if(!lookDrag&&mode==='running'){lookIdle+=dt;const recovered=recoverLook(lookYaw,lookPitch,lookIdle,dt,challengeMode!=='baby');lookYaw=recovered.yaw;lookPitch=recovered.pitch;}
   if(liftView()){
     const orbit=liftOrbit(p,skier.heading,lookYaw,lookPitch,lookDistance);
     targetCamera.copy(orbit.eye);
@@ -964,7 +994,7 @@ function updateUI(){
     feedback.style.setProperty('--heal',Math.max(0,(healEffect-elapsed)/.65).toFixed(2));
   }
   $('speed').textContent=Math.round(skier.speed*3.6);
-  $('challenge-status').textContent=patrol?'':challenge?.label||'';
+  $('challenge-status').textContent=challengeMode==='baby'?'自动赏景 · 拖动环视 · 按住空格或「停下」刹车':patrol?'':challenge?.label||'';
   $('challenge-status').hidden=Boolean(patrol)||liftView()||challengeMode==='free';
   $('patrol-hud').hidden=!patrol;
   const remaining=patrol?.captureRemaining;
@@ -980,7 +1010,7 @@ function updateUI(){
     const label=id==='touch-kick'?'踢开':'踢开 · K';
     $(id).textContent=cooldown>0?`踢开 · ${cooldown.toFixed(1)}s`
       :kick.charge>0?`${label} · ${kick.charge}/3`:label;
-    $(id).hidden=mode!=='running'||(!patrol&&!gear.npcs);
+    $(id).hidden=challengeMode==='baby'||mode!=='running'||(!patrol&&!gear.npcs);
   }
   if(patrol){
     $('patrol-health').value=patrol.health;
@@ -1380,7 +1410,7 @@ $('scenery-return').addEventListener('click',toggleScenery);
 
 function openHelp(){if(liftView())return;pausedFrom=mode;if(mode==='running')mode='help';keys.clear();$('help-dialog').showModal();}
 function closeHelp(){ $('help-dialog').close();if(mode==='help')mode=pausedFrom;keys.clear();}
-$('share').addEventListener('click',async()=>{const url=new URL(location.pathname,location.origin);url.searchParams.set('mountain',mountainId);if(route)url.searchParams.set('route',route.id);try{await navigator.clipboard.writeText(url.href);toast('已复制雪场与线路链接 · 发给朋友即可试玩');}catch{$('share-link').value=url.href;$('share-dialog').showModal();$('share-link').select();}});
+$('share').addEventListener('click',async()=>{const url=new URL(location.pathname,location.origin);url.searchParams.set('mountain',mountainId);if(route)url.searchParams.set('route',route.id);if(challengeMode==='baby')url.searchParams.set('mode','baby');try{await navigator.clipboard.writeText(url.href);toast('已复制雪场与线路链接 · 发给朋友即可试玩');}catch{$('share-link').value=url.href;$('share-dialog').showModal();$('share-link').select();}});
 $('share-close').addEventListener('click',()=>$('share-dialog').close());
 $('help').addEventListener('click',openHelp);document.querySelectorAll('.close-dialog,.close-help').forEach(b=>b.addEventListener('click',closeHelp));
 $('help-dialog').addEventListener('cancel',e=>{e.preventDefault();closeHelp();});
@@ -1491,7 +1521,7 @@ function canBeKicked(target){
   return Boolean(gear.npcs&&traffic?.states.includes(target)&&traffic.canBeKicked(target));
 }
 function kickSkier(){
-  if(mode!=='running'||!kick.ready||skier.airborne||skier.crashRemaining)return;
+  if(challengeMode==='baby'||mode!=='running'||!kick.ready||skier.airborne||skier.crashRemaining)return;
   const targets=[...(patrol?.agents??[]),...(gear.npcs?traffic?.states??[]:[])].filter(canBeKicked);
   if(kick.start(skier,targets))updateUI();
   else toast(`雪友进入 ${KICK_RANGE} 米范围后可踢开`);

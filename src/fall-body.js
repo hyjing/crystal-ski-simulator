@@ -9,7 +9,23 @@ const chains=['l','r'].flatMap(side=>[
 
 export function impactMotion(vx,vz){
   const factor=Math.min(.42,9/Math.max(1,Math.hypot(vx,vz)));
-  return {vx:vx*factor,vz:vz*factor,joints:new Map()};
+  return {vx:vx*factor,vz:vz*factor,joints:new Map(),
+    roll:0,rollRate:0,pitch:0,pitchRate:0};
+}
+
+// Integrate trunk rotation separately from the arm and leg constraints.
+export function rotateTrunk(body,heading,side,amount,dt){
+  const forward=body.vx*Math.sin(heading)+body.vz*Math.cos(heading);
+  const lateral=body.vx*Math.cos(heading)-body.vz*Math.sin(heading);
+  const rollTarget=amount*(side*1.3-.025*lateral);
+  const pitchTarget=amount*MathUtils.clamp(.08*forward,-.35,.55);
+  const steps=Math.max(1,Math.ceil(dt*120)),h=dt/steps;
+  for(let i=0;i<steps;i++){
+    body.rollRate+=((rollTarget-body.roll)*120-17*body.rollRate)*h;
+    body.pitchRate+=((pitchTarget-body.pitch)*95-14*body.pitchRate)*h;
+    body.roll+=body.rollRate*h;
+    body.pitch+=body.pitchRate*h;
+  }
 }
 
 export function slideBody(body,point,terrain,dt){
@@ -73,6 +89,7 @@ export function releaseGear(actor,body,height,dt,remaining){
     body.looseArm=arm;
     const objects=[skis[side],arm.pole];
     body.gear=objects.map((mesh,index)=>({
+      axis:index?new Vector3(0,1,0):new Vector3(0,0,1),half:index?.69:.86,
       mesh,p:mesh.getWorldPosition(new Vector3()),
       q:mesh.getWorldQuaternion(new Quaternion()),
       v:new Vector3(body.vx+(side?1:-1)*(index?3:1),index?4:2,body.vz),
@@ -85,8 +102,15 @@ export function releaseGear(actor,body,height,dt,remaining){
     const {mesh,p,q,v}=item;
     v.y-=9.81*h;
     p.addScaledVector(v,h);
-    const floor=height(p.x,p.z)+.05;
+    const axis=item.axis.clone().applyQuaternion(q);
+    const a=p.clone().addScaledVector(axis,-item.half);
+    const b=p.clone().addScaledVector(axis,item.half);
+    const floor=Math.max(height(p.x,p.z),height(a.x,a.z)+p.y-a.y,height(b.x,b.z)+p.y-b.y)+.045;
     if(p.y<floor){
+      const tangent=b.clone().sub(a);
+      tangent.y=height(b.x,b.z)-height(a.x,a.z);
+      const align=new Quaternion().setFromUnitVectors(axis,tangent.normalize());
+      q.slerp(align.multiply(q),1-Math.exp(-h*16));
       p.y=floor;v.y=0;
       v.multiplyScalar(Math.exp(-4*h));item.spin*=Math.exp(-5*h);
     }
