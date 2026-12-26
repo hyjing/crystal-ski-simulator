@@ -78,7 +78,17 @@ export class MountainWeather{
     this.sky.frustumCulled=false;this.sky.renderOrder=-10;scene.background=null;scene.add(this.sky);scene.fog=new THREE.FogExp2(this.state.horizon,this.state.density);this.snowfall=new FallingSnow(scene);
   }
   prepareMaterials(scene=this.scene){prepareAtmosphere(scene,this.fogClock,this.backgroundFog);}
-  set(id){if(!WEATHER_PRESETS[id])return;this.id=id;this.from=blendWeather(this.state,this.state,1);this.to=weatherState(id);this.progress=0;}
+  preset(id){
+    const state=weatherState(id);
+    if(this.alpine&&id==='clear'){
+      Object.assign(state,{elevation:25,ambient:1.06,direct:3.85,exposure:.94,density:.000024});
+      state.zenith.set('#225993');
+      state.horizon.set('#d1e2ee');
+      state.sun.set('#ffead0');
+    }
+    return state;
+  }
+  set(id){if(!WEATHER_PRESETS[id])return;this.id=id;this.from=blendWeather(this.state,this.state,1);this.to=this.preset(id);this.progress=0;}
   update(dt,camera,focus,local){
     this.elapsed+=dt;this.fogClock.value=this.elapsed;this.progress=Math.min(1,this.progress+dt/5);const t=this.progress*this.progress*(3-2*this.progress);this.state=this.progress===1?this.to:blendWeather(this.from,this.to,t);const s=this.state;
     for(const [uniform,key] of [['zenith','zenith'],['horizon','horizon'],['cloudColor','cloud'],['cloudShadow','shadow'],['sunColor','sun']])this.uniforms[uniform].value.copy(s[key]);

@@ -1,3 +1,4 @@
+import {lightSnow} from './crystal-light.js';
 import * as THREE from 'three';
 import {snowLighting} from './environment.js';
 
@@ -55,6 +56,7 @@ export function createSnowMaterial(width,depth,renderer){
       outgoingLight+=vec3(1.,.97,.89)*sparkle*.14*max(0.,dot(normal,normalize((viewMatrix*vec4(snowSunDirection,0.)).xyz)));
       #include <opaque_fragment>
     `);
+    if(renderer.userData?.ridgeMap)lightSnow(shader,renderer.userData.ridgeMap);
   };
   material.customProgramCacheKey=()=>'snow-relief-v3';
   return material;
@@ -176,8 +178,9 @@ export class SnowEffects {
       this.emission=(this.emission||0)+Math.min(560,skier.speed*intensity*28)*dt;
       const emit=Math.min(20,Math.floor(this.emission));this.emission-=emit;
       for(let i=0;i<emit;i++){
-        const p=this.particles[this.particleCursor++%this.particleCount],side=skier.slip>1?(Math.sign(skier.vx*Math.cos(skier.heading)-skier.vz*Math.sin(skier.heading))||1):(Math.random()<.5?-1:1);
-        Object.assign(p,{x:skier.x+Math.cos(skier.heading)*side*.23,z:skier.z-Math.sin(skier.heading)*side*.23,y:(this.spraySurface?this.spraySurface(skier.x,skier.z)-this.origin:this.height(skier.x,skier.z))+.08,
+        const p=this.particles[this.particleCursor++%this.particleCount],side=this.terrain.alpine&&Math.abs(skier.edgeRoll)>.22?Math.sign(skier.edgeRoll):skier.slip>1?(Math.sign(skier.vx*Math.cos(skier.heading)-skier.vz*Math.sin(skier.heading))||1):(Math.random()<.5?-1:1);
+        const tailOffset=this.terrain.alpine?.35+Math.random()*.48:0;
+        Object.assign(p,{x:skier.x+Math.cos(skier.heading)*side*.23-Math.sin(skier.heading)*tailOffset,z:skier.z-Math.sin(skier.heading)*side*.23-Math.cos(skier.heading)*tailOffset,y:(this.spraySurface?this.spraySurface(skier.x,skier.z)-this.origin:this.height(skier.x,skier.z))+.08,
           vx:skier.vx*.12+Math.cos(skier.heading)*side*(.3+Math.random()*intensity*3.5),vz:skier.vz*.12-Math.sin(skier.heading)*side*(.3+Math.random()*intensity*3.5),vy:.25+Math.random()*intensity*2.2,life:.6+Math.random()*.7,maxLife:1.3});
       }
     }

@@ -13,7 +13,7 @@ export function gridBounds(grid,local){
     north:centerN-grid.originUTM[1],south:centerN-grid.originUTM[1]+(grid.height-1)*grid.spacing};
 }
 
-export function winterMaterial(texture,snowline=1050){
+export function winterMaterial(texture,snowline=1050,alpine=false){
   if(!texture)return new THREE.MeshStandardMaterial({color:'#c1cdd6',roughness:1});
   texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=8;
   const material=new THREE.MeshStandardMaterial({map:texture,roughness:1});
@@ -35,6 +35,14 @@ export function winterMaterial(texture,snowline=1050){
         float strata=.5+.5*sin(vElevation*.055+sin(vSceneryPosition.x*.013+vSceneryPosition.z*.009)*2.3);
         float detail=clamp(.62+.55*sqrt(luma),.62,1.08);
         detail*=1.-rockExposure*strata*.12;
+        ${alpine?`
+        vec2 cragUv=vSceneryPosition.xz*.026+vec2(vElevation*.014,vElevation*.038);
+        float crag=texture2D(map,abs(fract(cragUv*.006)*2.-1.)).g;
+        float cliff=smoothstep(.095,.36,vSteep+.11*(crag-.32));
+        cover*=1.-cliff*.8;
+        detail*=.90+.17*strata+.15*crag;
+        aerial.rgb=mix(aerial.rgb,vec3(.115,.124,.138)*(.64+strata*.54+crag),cliff);
+        `:''}
         vec3 winterSnow=vec3(.88,.94,1.)*detail;
         vec3 photographed=mix(vec3(luma),aerial.rgb,.78);
         photographed=mix(photographed,photographed*vec3(.76,.91,.90),vegetation*.40);
@@ -43,18 +51,19 @@ export function winterMaterial(texture,snowline=1050){
         diffuseColor.rgb*=mix(photographed,winterSnow,clamp(cover,0.,.93));
       #endif`);
   };
-  material.customProgramCacheKey=()=> `georeferenced-winter-aerial-v5-${snowline}`;
+  material.customProgramCacheKey=()=> `georeferenced-winter-aerial-v5-${snowline}-${alpine}`;
   return material;
 }
 
 export function distantGeometry(grid,local,exclude=[],detail){
-  const b=gridBounds(grid,local),positions=[],uvs=[],indices=[],vertices=new Map(),step=grid.renderStep===2?2:grid.width>700?4:2;
+  const b=gridBounds(grid,local),positions=[],uvs=[],indices=[],vertices=new Map(),step=local.alpine&&grid.width<=700?1:local.alpine||grid.renderStep===2?2:grid.width>700?4:2;
   const patches=detail?(Array.isArray(detail)?detail:[detail]):[],refined=(x,z)=>x>=0&&z>=0&&x+step<grid.width&&z+step<grid.height&&patches.some(p=>Math.abs(b.west+(x+step*.5)*grid.spacing-p.x)<p.halfX&&Math.abs(b.north+(z+step*.5)*grid.spacing-p.z)<p.halfZ);
   const vertex=(x,z)=>{const key=z*grid.width+x;if(vertices.has(key))return vertices.get(key);const i=positions.length/3;vertices.set(key,i);positions.push(b.west+x*grid.spacing,grid.heights[key]-1200,b.north+z*grid.spacing);uvs.push((x+.5)/grid.width,1-(z+.5)/grid.height);return i;};
   const quad=(x,z,x1,z1)=>{const a=vertex(x,z),b=vertex(x1,z),c=vertex(x,z1),d=vertex(x1,z1);indices.push(a,c,b,b,c,d);};
   for(let z=0;z<grid.height-1;z+=step)for(let x=0;x<grid.width-1;x+=step){
     const x1=Math.min(x+step,grid.width-1),z1=Math.min(z+step,grid.height-1),cx=b.west+(x+x1)*.5*grid.spacing,cz=b.north+(z+z1)*.5*grid.spacing;
     if(exclude.some(e=>cx>e.west&&cx<e.east&&cz>e.north&&cz<e.south))continue;
+    if(step===1){quad(x,z,x1,z1);continue;}
     if(refined(x,z)){for(let j=z;j<z1;j++)for(let i=x;i<x1;i++)quad(i,j,i+1,j+1);continue;}
     const top=refined(x,z-step),right=refined(x+step,z),bottom=refined(x,z+step),left=refined(x-step,z);
     if((!top&&!right&&!bottom&&!left)||x1-x<step||z1-z<step){quad(x,z,x1,z1);continue;}
@@ -66,7 +75,7 @@ export function distantGeometry(grid,local,exclude=[],detail){
 }
 
 function addGrid(scene,grid,local,texture,exclude=[],detail){
-  const mesh=new THREE.Mesh(distantGeometry(grid,local,exclude,detail),winterMaterial(texture,local.sceneryProfile?.snowline??(local.treeMinElevation===0?450:1050)));mesh.name='USGS distant terrain';scene.add(mesh);return mesh;
+  const mesh=new THREE.Mesh(distantGeometry(grid,local,exclude,detail),winterMaterial(texture,local.sceneryProfile?.snowline??(local.treeMinElevation===0?450:1050),local.alpine));mesh.name='USGS distant terrain';scene.add(mesh);return mesh;
 }
 
 export function addContextTerrain(scene,context,local,texture,rainier,regional){

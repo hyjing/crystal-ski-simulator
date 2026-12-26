@@ -1,3 +1,5 @@
+import {mountainLightMap} from './crystal-light.js';
+import {nearFirs} from './crystal-firs.js';
 import {impactMotion,slideBody,simulateLimbs,releaseGear} from './fall-body.js';
 import {fenceSections,drawFences,deflectFence} from './slope-safety.js';
 let safetyNets=[];
@@ -81,7 +83,9 @@ let mapFollowsCamera=true,mapClock=0,mapOpen=!matchMedia('(max-width:900px), (po
 document.body.classList.toggle('map-closed',!mapOpen);
 let terrain, routes, route, skier, renderer, scene, camera, athlete, routeGroup, snow='soft';
 let mode='intro', view='follow', elapsed=0, peakSpeed=0, checkpoint=0, totalDistance=0, uiClock=0;
-let closeFollow=false;
+const crystalPreview=isCrystal&&new URLSearchParams(location.search).get('graphics')!=='classic';
+let updateFirs;
+let closeFollow=crystalPreview;
 let slopeAudio, slopeConditions, slopeTarget, slopeSampleTime=0, localStation, localChair, previousPractice=false;
 let pauseOrigin='running', liftClockRate=1, stationClock=0;
 let lastTime=0, accumulator=0, pausedFrom='running', soundOn=false, audio, noiseGain, toastTimeout;
@@ -226,6 +230,12 @@ async function init(){
   scene=new THREE.Scene();scene.userData.sceneryProfile=sceneryProfile(mountainId); scene.background=new THREE.Color('#cbdce9'); scene.fog=new THREE.Fog('#cbdce9',12000,65000);
   camera=new THREE.PerspectiveCamera(58,innerWidth/innerHeight,1,65000);
   renderer=new THREE.WebGLRenderer({antialias:true, powerPreference:'high-performance'});
+  if(crystalPreview){
+    terrain.alpine=true;
+    renderer.userData={ridgeMap:mountainLightMap(terrain)};
+    $('follow-distance').textContent='跟拍距离 · 近景';
+    $('follow-distance').setAttribute('aria-pressed','true');
+  }
   renderer.setSize(innerWidth,innerHeight); renderer.setPixelRatio(renderScale);
   renderer.outputColorSpace=THREE.SRGBColorSpace; renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1;
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
@@ -239,17 +249,26 @@ async function init(){
   Object.assign(sun.shadow.camera,{left:-240,right:240,top:240,bottom:-240,near:1,far:1400});sun.shadow.bias=-.0002;sun.shadow.normalBias=.06;sun.shadow.camera.updateProjectionMatrix();scene.add(sun,sun.target);
   await addAlpineSky(scene,renderer);
   weather=new MountainWeather(scene,renderer,sun,hemisphere);
+  if(crystalPreview){
+    weather.alpine=true;
+    weather.state=weather.from=weather.to=weather.preset('clear');
+    const radius=touchDevice?106:138;
+    Object.assign(sun.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius});
+    sun.shadow.camera.updateProjectionMatrix();
+    sun.shadow.normalBias=.035;
+  }
   const textureLoader=new THREE.TextureLoader();
   const [landcover,firTexture,vegetation,canopy,satellite]=await Promise.all([
     generated?.landcover??fetch(asset('landcover.json')).then(r=>r.json()),
     textureLoader.loadAsync(`${import.meta.env.BASE_URL}assets/snow-fir.png`),
     generated?null:fetch(asset('vegetation.json')).then(r=>r.json()),
     generated?generatedCanopy(generated.landcover):textureLoader.loadAsync(asset('canopy.png')),
+    crystalPreview?textureLoader.loadAsync(asset('aerial.jpg')).catch(()=>null):
     mountain.pack==='whistler'?textureLoader.loadAsync(asset('satellite.jpg')).catch(error=>{
       console.warn('Satellite surface unavailable',error);return null;
     }):null,
   ]);
-  hasSatellite=!!satellite;
+  hasSatellite=!!satellite&&!crystalPreview;
   if(hasSatellite){$('imagery-credit').classList.remove('hidden');$('map-layer').textContent='卫星图';}
   const centerE=terrain.originUTM[0]+(terrain.width-1)*terrain.spacing/2,centerN=terrain.originUTM[1]-(terrain.height-1)*terrain.spacing/2;
   const {extent}=landcover;
@@ -260,6 +279,7 @@ async function init(){
   const forestRoutes=isVirtual?routes:[...mappedRoutes.filter(r=>!isCrystal||r.id!=='lucky-shot'),...routes];
   const treeClearings=generated?lodgeForestClearings(generated.lodges):stationAreas;
   treePositions=addForest(scene,terrain,[...forestRoutes,...routes.flatMap(r=>r.branches??[])],landcover,firTexture,vegetation,treeClearings);
+  if(crystalPreview)updateFirs=nearFirs(scene,treePositions,touchDevice?60:144);
   if(generated){
     valleyFeatures=addWhitepeakValley(scene,terrain,generated.lodges,routes);
   }else{
@@ -300,7 +320,7 @@ async function init(){
   if(!generated)createStationLife(scene,scene.userData.liftTerminals||[],(x,z)=>terrain.surface(x,z),isCrystal).then(s=>{stationLife=s;weather.prepareMaterials();}).catch(error=>console.warn('Station staff unavailable',error));
   if(!generated)createLiftPassengers(scene,resortUpdate).then(p=>{liftPassengers=p;p.select(route.liftId);weather.prepareMaterials();}).catch(error=>console.warn('Lift riders unavailable',error));
   const requestedRoute=routes.find(r=>r.id===resolveChaseRoute(new URLSearchParams(location.search).get('route')));
-  selectRoute(requestedRoute?.id||route.id);weather.update(0,camera,athlete.position);weather.snowfall.mesh.visible=true;speedRenderer.prepare();weather.snowfall.mesh.visible=false;$('loading').classList.add('hidden'); $('start').disabled=false;$('challenge').disabled=isVirtual;
+  selectRoute(requestedRoute?.id||(crystalPreview?'lucky-shot':route.id));weather.update(0,camera,athlete.position);weather.snowfall.mesh.visible=true;speedRenderer.prepare();weather.snowfall.mesh.visible=false;$('loading').classList.add('hidden'); $('start').disabled=false;$('challenge').disabled=isVirtual;
   if(import.meta.env.DEV&&new URLSearchParams(location.search).has('visual-qa')){
     const panel=document.createElement('div');Object.assign(panel.style,{position:'fixed',left:'350px',top:'95px',zIndex:40,display:'flex',gap:'6px'});
     for(const [id,label,routeId,fraction] of [['slope','QA：坡面','green-valley',.38],['forest','QA：林间','mr-magoo',.48],['queens','QA：Queens','queens-run',.30],['hop','QA：跳跃','queens-run',.25]]){
@@ -804,10 +824,10 @@ function updateCamera(dt,snap=false){
     if(cameraHeading===null||snap)cameraHeading=desiredHeading;
     cameraHeading+=Math.atan2(Math.sin(desiredHeading-cameraHeading),Math.cos(desiredHeading-cameraHeading))*(snap?1:1-Math.exp(-dt*5));
     forward.set(Math.sin(cameraHeading+lookYaw),0,Math.cos(cameraHeading+lookYaw));
-    const close=closeFollow&&mode!=='equipment',followDistance=close?6:10.5;
+    const close=closeFollow&&mode!=='equipment',followDistance=close?(crystalPreview?4.8:6):10.5;
     const closeZoom=clamp((-lookDistance-3)/5.5,0,1);
     targetCamera.copy(p).addScaledVector(forward,-Math.max(2,followDistance+Math.min(skier.speed*.12,close?1.9:4.5)*(1-closeZoom)+lookDistance));
-    targetCamera.y+=(close?2.8:4.5)+Math.min(0,lookDistance)*.32-skier.tuck*.55;
+    targetCamera.y+=(close?(crystalPreview?2.35:2.8):4.5)+Math.min(0,lookDistance)*.32-skier.tuck*.55;
     targetCamera.y=Math.max(targetCamera.y,yAt(targetCamera.x,targetCamera.z)+(close?1.85:3)-closeZoom*(close?.55:1.8));
     lookTarget.copy(p).addScaledVector(forward,(8+Math.min(skier.speed*.20,5))*clamp((10.5+lookDistance)/10.5,.18,1.5)*(1-closeZoom));lookTarget.y+=1.8-closeZoom*.7+lookPitch*(20-closeZoom*16);
     const allowed=mode==='running'&&!skier.airborne&&Math.abs(Math.atan2(Math.sin(lookYaw),Math.cos(lookYaw)))<.55&&closeZoom<.65;
@@ -833,7 +853,7 @@ function updateCamera(dt,snap=false){
     camera.position.y=Math.max(camera.position.y,yAt(camera.position.x,camera.position.z)+(close?1.85:3)-clamp((-lookDistance-3)/5.5,0,1)*(close?.55:1.8));
   }else camera.position.lerp(targetCamera,a);
   displayLook.lerp(lookTarget,a);
-  if(!liftView()&&crestCamera>.05&&!sceneryView&&view==='follow'&&mode!=='intro')camera.position.y=Math.max(camera.position.y,clearCameraSight(terrain,camera.position,displayLook));camera.lookAt(displayLook);if(!liftView()&&!sceneryView&&mode!=='intro'&&view==='follow')camera.rotateZ(-skier.turn*skier.edge*.022);
+  if(!liftView()&&crestCamera>.05&&!sceneryView&&view==='follow'&&mode!=='intro')camera.position.y=Math.max(camera.position.y,clearCameraSight(terrain,camera.position,displayLook));camera.lookAt(displayLook);if(!liftView()&&!sceneryView&&mode!=='intro'&&view==='follow')camera.rotateZ(crystalPreview?-skier.edgeRoll*.048:-skier.turn*skier.edge*.022);
   const panorama=isVirtual&&(sceneryView||mode==='intro');
   const baseFov=panorama?68:isVirtual&&view==='follow'&&mode!=='equipment'?62:58;
   const fov=baseFov+(mode==='intro'||sceneryView?0:Math.min(skier.speed*.28,11)+skier.tuck*2);
@@ -1146,6 +1166,7 @@ function animate(time){
   }
   updateSlopeExperience(dt,worldActive);
   weather.update(mode==='paused'?0:dt,camera,athlete.position,worldActive||mode==='paused'?slopeConditions:undefined);
+  updateFirs?.(camera.position);
   snowEffects.sprayMaterial.color.copy(weather.state.cloud).lerp(weather.state.sun,.2);
   uiClock+=dt;if(uiClock>.1){updateUI();uiClock=0;}
   if(!patrol||mode!=='running'||elapsed>=hitUntil)$('chase-hit').hidden=true;
@@ -1359,7 +1380,7 @@ $('scenery-return').addEventListener('click',toggleScenery);
 
 function openHelp(){if(liftView())return;pausedFrom=mode;if(mode==='running')mode='help';keys.clear();$('help-dialog').showModal();}
 function closeHelp(){ $('help-dialog').close();if(mode==='help')mode=pausedFrom;keys.clear();}
-$('share').addEventListener('click',async()=>{const url=new URL(import.meta.env.BASE_URL,location.origin);url.searchParams.set('mountain',mountainId);if(route)url.searchParams.set('route',route.id);try{await navigator.clipboard.writeText(url.href);toast('已复制雪场与线路链接 · 发给朋友即可试玩');}catch{$('share-link').value=url.href;$('share-dialog').showModal();$('share-link').select();}});
+$('share').addEventListener('click',async()=>{const url=new URL(location.pathname,location.origin);url.searchParams.set('mountain',mountainId);if(route)url.searchParams.set('route',route.id);try{await navigator.clipboard.writeText(url.href);toast('已复制雪场与线路链接 · 发给朋友即可试玩');}catch{$('share-link').value=url.href;$('share-dialog').showModal();$('share-link').select();}});
 $('share-close').addEventListener('click',()=>$('share-dialog').close());
 $('help').addEventListener('click',openHelp);document.querySelectorAll('.close-dialog,.close-help').forEach(b=>b.addEventListener('click',closeHelp));
 $('help-dialog').addEventListener('cancel',e=>{e.preventDefault();closeHelp();});
