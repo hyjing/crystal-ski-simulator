@@ -15,7 +15,7 @@ export function upperBodyCounterAngle(heading,fallLine,motion={}){
 }
 export async function loadHumanoid(athlete,variant='player'){
  const file=variant==='npc'?'skier-npc.glb':'skier-complete.glb';
- if(!modelSources.has(file))modelSources.set(file,new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}assets/${file}?v=ski-silhouette-7`));
+ if(!modelSources.has(file))modelSources.set(file,new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}assets/${file}?v=ski-silhouette-8`));
  const [source,clips]=await Promise.all([modelSources.get(file),loadMotionClips()]);const rig=attachHumanoid(athlete,cloneSkeleton(source.scene));if(clips)rig.motion=new SkierMotion(rig.model,clips);return rig;
 }
 function jointSolution(a,target,pole,l1,l2){
